@@ -31,7 +31,7 @@ LIMIT = 20480
 SOFT = 18432
 
 # 结论文件（受体积与 description 约束）。私人记忆的 `memory/0X-*.md` 是散文式、
-# 不进注入预算，不在这个集合里 —— 与 CLI 的 `kind === 'status'` 口径一致。
+# 不进体积闸，不在这个集合里 —— 与 CLI 的 `kind === 'status'` 口径一致。
 _STATUS_RE = ("memory/repos/", "memory/global/")
 # 只追加的文件：工程日志 + 私人 journal
 _APPEND_ONLY_SUFFIX = ".log.md"

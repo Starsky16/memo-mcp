@@ -291,7 +291,7 @@ def _write_and_report(mutate, repo, kind, topic, date, message, tool_name) -> di
     name="remember_conclusion",
     description=(
         "把一条**结论**写进仓库记忆的指定节。结论 = 「以后该怎么做」，不是「今天做了什么」。"
-        "跟 append_log 的分工：这个是结论（写进 <仓>.md，会被注入），那个是叙事（写进 .log.md）。"
+        "跟 append_log 的分工：这个是结论（写进 <仓>.md，按需用 memories_open 读），那个是叙事（写进 .log.md）。"
         "它只负责插入，不会删改已有内容——要推翻旧结论用 Edit 手工改。"
         "⚠️ 返回 ok:false 不代表没写进去：文件可能已写入、只是没提交，看 wrote 字段。"
     ),
@@ -389,7 +389,7 @@ def split_history(
     if r == mw.PERSONAL_REPO:
         return json.dumps({
             "ok": False,
-            "error": "split_history 只用于工程结论文件；私人记忆不进注入体积闸，不需要拆分",
+            "error": "split_history 只用于工程结论文件；私人记忆不进体积闸，不需要拆分",
         }, ensure_ascii=False)
     try:
         target = mw.resolve_memo_path(CODE_ROOT, r, kind="status")
