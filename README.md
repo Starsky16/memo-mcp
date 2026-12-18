@@ -1,0 +1,110 @@
+# memo-mcp
+
+记忆 MCP 服务器（stdio）。把「记忆」做成一组 MCP 工具，不挂钩子、不自动注入 ——
+模型想查就调。
+
+两类记忆：
+
+- **对话记忆** —— SQLite 里的原话、事实、事件，BM25 + 向量混合检索
+- **工程记忆** —— 一堆 Markdown 文件，按路径推断 scope 与类型，子串匹配
+
+## 为什么是 MCP
+
+- **不追宿主版本**：MCP 是标准协议，工具层与宿主 API 解耦。
+- **手动查更方便**：自动召回实测不划算 —— 344 次触发里 38% 零命中、32% 低分命中。
+- **不用宿主钩子**：自动召回、捕获原话、人格注入全部拿掉。
+
+## 工具
+
+| 工具 | 作用 |
+| --- | --- |
+| `memories_search` | 在写下来的**工程记忆**（Markdown）里检索 |
+| `memories_open` | 打开一份工程记忆全文 |
+| `memories_catalog` | 工程记忆目录（一行一文件） |
+| `memories_recall` | 检索**对话记忆**（SQLite：BM25 + 向量） |
+| `memories_read` | 按 ref 读一条对话记忆原文 |
+| `remember_conclusion` | 把一条结论写进 Markdown 的指定节 |
+| `append_log` | 往 Markdown 日志追加一条日期叙事 |
+| `split_history` | 拆超过体积上限的结论文件 |
+| `memo_status` | 查 / 提交 / 推送记忆仓库的 git 状态 |
+
+## 数据
+
+| 位置 | 内容 |
+| --- | --- |
+| `$MEMO_MCP_HOME/memories.db` | SQLite：`memory` 主表 + BM25 倒排 + 向量列 |
+| `$CODE_ROOT/<工程记忆仓>/memory/` | 工程记忆（Markdown，唯一事实源） |
+| `$CODE_ROOT/<私人记忆仓>/` | 私人记忆 |
+| `$MEMO_MCP_MODEL_DIR/` | 本地向量模型（可选） |
+
+环境变量（都可不设）：
+
+| 变量 | 默认 |
+| --- | --- |
+| `DSH_HOME` | `~/.dsh` |
+| `CODE_ROOT` | `~/code` |
+| `MEMO_MCP_HOME` | `$DSH_HOME/memo-mcp` |
+| `MEMO_MCP_MODEL_DIR` | `$DSH_HOME/models/bge-small-zh-v1.5` |
+| `MEMO_ENGINEERING_DIR` | 自动探测（`CODE_ROOT` 下第一个含 `memory/repos/` 的目录） |
+| `MEMO_PERSONAL_DIR` | 自动探测（`CODE_ROOT` 下第一个含 `journal/` 的目录） |
+| `CMEM_GIT_PROXY` | 空（git 网络操作走代理时设） |
+
+工程记忆的目录结构（相对记忆仓根）：
+
+```
+memory/repos/<仓名>.md              结论
+memory/repos/<仓名>.log.md          叙事（只追加）
+memory/repos/<仓名>.history-NN-*.md 历史归档
+memory/global/project_memory.md     全局结论
+rules/                              规则
+```
+
+私人记忆仓则是 `memory/<主题>.md` 与 `journal/<YYYY-MM>.md`。
+
+## 依赖
+
+`requirements.txt` 里的 `mcp` / `numpy` 是必需；`onnxruntime` / `tokenizers` 可选 ——
+装不上或模型文件不在就自动退化成纯词法检索，服务不报错。
+
+```bash
+python3 -m venv "$MEMO_MCP_HOME/venv"
+"$MEMO_MCP_HOME/venv/bin/pip" install -r requirements.txt
+```
+
+## 接入宿主
+
+以 DeepSeek Harness 为例，在 profile 的 `cordis.patch.yml` 里加一条
+（路径按自己的部署改）：
+
+```yaml
+- insert:
+    - id: memo-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: mem
+        transport: stdio
+        command: /path/to/venv/bin/python
+        args:
+          - /path/to/memo-mcp/server.py
+        env:
+          DSH_HOME: /path/to/.dsh
+          CODE_ROOT: /path/to/code
+        cwd: /path/to/memo-mcp
+```
+
+工具名会变成 `mcp__mem__memories_search` 这样的形式。其它支持 stdio MCP 的宿主同理。
+
+## 设计要点
+
+- **对话记忆的可见性**：`scope` 决定「在哪个抽屉」，`visibility` 决定「谁能开这个抽屉」，
+  两样都得判。`owner_only` 只给主人，`public` 谁都能召回，`group_ok` 按仅主人处理。
+- **BM25 自己实现**：中文两字词（「卡死」）必须能命中，而 FTS5 的 trigram 要求 ≥3 字符、
+  unicode61 对中文分词不利。倒排表与 `term_stat` 都是显式维护的。
+- **向量可选**：模型在就用，不在就纯词法，不报错。
+- **写盘原子化**：Markdown 改动走 tmp + rename，不穿透明链。
+- **写不自动提交**：`remember_conclusion` / `append_log` 只写文件，
+  提交与推送要显式调 `memo_status`。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。
