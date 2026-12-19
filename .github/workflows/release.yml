@@ -1,0 +1,112 @@
+name: release
+
+# 手动触发，输入版本号：CI 负责「校验版本 → 全量测试 → 打包 → 改版本 → 打 tag → 建 Release」。
+# 为什么测试在建 tag 之前：tag 一旦推上去就是对外承诺，测试挂在那儿很难看；
+# 这里挂了就什么都没发生（没有 tag、没有 Release）。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号，形如 1.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: 装依赖
+        # 测试在标准库 + zeromcp 下跑；numpy 让向量路径也覆盖到
+        run: pip install -r requirements.txt
+
+      - name: 校验版本号
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "版本号格式不对：$VERSION"; exit 1; }
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "tag v$VERSION 已存在"; exit 1
+          fi
+          echo "当前版本 $(python3 -c 'from version import __version__; print(__version__)') → $VERSION"
+
+      - name: 全量测试
+        run: python3 -m unittest discover -s tests -v
+
+      - name: 打包 + 包自检
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          bash tools/pack.sh dist
+          TGZ="dist/memo-mcp-$VERSION.tar.gz"
+          [ -f "$TGZ" ] || { echo "没找到产物 $TGZ"; exit 1; }
+          # 包内必需文件
+          TMP="$(mktemp -d)"; tar -xzf "$TGZ" -C "$TMP"
+          for f in server.py memory_core.py md_index.py doctor.py version.py schema.sql \
+                   requirements.txt README.md tools/backup.py tools/fetch-embed-model.sh; do
+            [ -f "$TMP/memo-mcp-$VERSION/$f" ] || { echo "包里缺 $f"; exit 1; }
+          done
+          # 不该进包的
+          if find "$TMP" -type d \( -name tests -o -name __pycache__ -o -name venv -o -name .git \) \
+                    -o -name '*.db' | grep -q .; then
+            echo "包里混进了不该有的文件"; exit 1
+          fi
+          rm -rf "$TMP"
+          sha256sum "$TGZ" | tee dist/sha256.txt
+          echo "包自检通过：$(stat -c%s "$TGZ") B"
+
+      - name: 改版本号
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 - "$VERSION" <<'PY'
+          import sys, re, pathlib
+          version = sys.argv[1]
+          p = pathlib.Path("version.py")
+          s = p.read_text(encoding="utf-8")
+          out = re.sub(r'^__version__ = ".*"$', f'__version__ = "{version}"', s, flags=re.M)
+          p.write_text(out, encoding="utf-8")
+          PY
+          python3 -c "from version import __version__; print('版本已改为', __version__)"
+
+      - name: 提交 + 打 tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain version.py)" ]; then
+            git add version.py
+            git commit -m "chore: release v$VERSION"
+          else
+            echo "版本号未变，跳过 commit"
+          fi
+          git tag -a "v$VERSION" -m "v$VERSION"
+          git push origin "HEAD:${{ github.ref_name }}"
+          git push origin "v$VERSION"
+
+      - name: 建 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "v$VERSION" "dist/memo-mcp-$VERSION.tar.gz" \
+            --title "v$VERSION" \
+            --generate-notes \
+            --latest
+          gh release view "v$VERSION" --json url -q .url

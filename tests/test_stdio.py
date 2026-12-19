@@ -13,6 +13,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from version import __version__  # noqa: E402
+
 EXPECTED_TOOLS = [
     "memories_search",
     "memories_open",
@@ -113,6 +117,7 @@ class StdioProtocolTest(unittest.TestCase):
         init = self._initialize()
         self.assertIn("result", init)
         self.assertEqual(init["result"]["serverInfo"]["name"], "memo-mcp")
+        self.assertEqual(init["result"]["serverInfo"]["version"], __version__)
         self.assertEqual(init["result"]["protocolVersion"], "2025-11-25")
 
         res = self._request("tools/list", {})

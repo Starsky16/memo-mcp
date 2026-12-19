@@ -139,3 +139,14 @@ python3 -m unittest discover -s tests -v
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。
+
+## 发版
+
+版本号在 `version.py` 的 `__version__`，同时作为 MCP `serverInfo.version` 对外暴露。
+
+- **本地打包**：`bash tools/pack.sh` → `dist/memo-mcp-<版本>.tar.gz`（含全部运行时文件，排除 `.git`/`tests`/缓存/数据库），并打印 sha256。
+- **CI 发版**：GitHub Actions 手动触发 `release` workflow，输入版本号（如 `1.0.0`）。CI 依次校验版本格式与 tag 不冲突 → 全量测试 → 打包并自检 → 把版本号写回 `version.py` 提交 → 打 `v<版本>` tag → 建 GitHub Release 上传 tarball。
+  测试在建 tag 之前，挂了就什么都没发生。
+
+使用者下载 tarball 解压后：`cd memo-mcp-<版本> && pip install -r requirements.txt`，
+再按上文「接入宿主」配置 MCP 客户端即可。

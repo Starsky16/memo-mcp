@@ -41,6 +41,7 @@ import md_index  # noqa: E402
 import doctor as mdoctor  # noqa: E402
 from embedding import LocalEmbedder  # noqa: E402
 import memo_write as mw  # noqa: E402
+from version import __version__  # noqa: E402
 
 TOOL_EXCERPT_CHARS = 200
 TOOL_RECALL_MAX = 20
@@ -128,7 +129,7 @@ def _get_embedder():
 # MCP server
 # ---------------------------------------------------------------------------
 
-server = McpServer("memo-mcp")
+server = McpServer("memo-mcp", version=__version__)
 # 工具抛异常时 zeromcp 默认把完整 traceback 回给客户端；这里只回一行错误消息。
 server.tools.redact_exceptions = True
 
