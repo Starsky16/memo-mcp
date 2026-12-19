@@ -13,6 +13,7 @@
     append_log         往 Markdown 日志追加一条日期叙事
     split_history      拆分超过体积上限的结论文件
     memo_status        查/提交/推送记忆仓库的 git 状态
+    memo_doctor        工程记忆体检（只读）
 
 数据：
   · SQLite  $DSH_HOME/memo-mcp/memories.db（只含记忆域的表）
@@ -37,6 +38,7 @@ if _HERE not in sys.path:
 import memory_core as mc  # noqa: E402
 import gitsync  # noqa: E402
 import md_index  # noqa: E402
+import doctor as mdoctor  # noqa: E402
 from embedding import LocalEmbedder  # noqa: E402
 import memo_write as mw  # noqa: E402
 
@@ -522,6 +524,12 @@ def memo_status(
 
     return json.dumps({"ok": False, "error": f"不认识的 action：{act}",
                        "hint": "省略 / 'pull' / 'commit' / 'push' / 'sync'"}, ensure_ascii=False)
+
+
+@server.tool
+def memo_doctor() -> str:
+    """工程记忆体检（只读）：扫描根缺失、目录内文件缺 description / description 过长、结论文件超 20480B、有记忆无仓库、有 .git 无记忆文件。"""
+    return json.dumps(mdoctor.report(CODE_ROOT), ensure_ascii=False)
 
 
 if __name__ == "__main__":

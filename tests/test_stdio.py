@@ -1,4 +1,4 @@
-"""stdio 协议最小测试：迁移到 zeromcp 后握手与 9 个工具契约保持不变。
+"""stdio 协议最小测试：迁移到 zeromcp 后握手与 10 个工具契约保持不变。
 
 只依赖标准库和运行时的 zeromcp，不需要 mcp / pydantic / onnxruntime。
 """
@@ -23,6 +23,7 @@ EXPECTED_TOOLS = [
     "append_log",
     "split_history",
     "memo_status",
+    "memo_doctor",
 ]
 
 
@@ -150,6 +151,14 @@ class StdioProtocolTest(unittest.TestCase):
         self.assertEqual(payload["count"], 1)
         self.assertEqual(payload["hits"][0]["rel"], "memory/repos/Demo.md")
         self.assertTrue((self._memo_home / ".md-index.json").exists())
+
+    def test_memo_doctor_callable(self):
+        self._initialize()
+        res = self._request("tools/call", {"name": "memo_doctor", "arguments": {}})
+        self.assertFalse(res["result"].get("isError"))
+        payload = json.loads(res["result"]["content"][0]["text"])
+        self.assertIn("issues", payload)
+        self.assertIn("docs", payload)
 
 
 if __name__ == "__main__":
