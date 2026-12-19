@@ -36,6 +36,7 @@ if _HERE not in sys.path:
 
 import memory_core as mc  # noqa: E402
 import gitsync  # noqa: E402
+import md_index  # noqa: E402
 from embedding import LocalEmbedder  # noqa: E402
 import memo_write as mw  # noqa: E402
 
@@ -134,7 +135,7 @@ server.tools.redact_exceptions = True
 
 @server.tool
 def memories_search(
-    query: Annotated[str, "关键词。中文两字词也能查（子串匹配）"],
+    query: Annotated[str, "关键词。中文两字词也能查"],
     scope: Annotated[str, "限定范围，如 repo:ClassIsland / personal / global"] = "",
     kind: Annotated[str, "限定类型：status / log / history / rule / prose / journal / index"] = "",
     since: Annotated[str, "只查这之后的小节（YYYY-MM-DD，仅对 log/history 生效）"] = "",
@@ -144,10 +145,30 @@ def memories_search(
     q = str(query or "").strip()
     if not q:
         raise ValueError("memories_search: query 不能为空")
-    hits = mc.search_files(
-        q, code_root=CODE_ROOT, scope=scope or None, kind=kind or None,
-        since=since or None, limit=max(1, min(int(limit or 20), 100)),
-    )
+    limit_n = max(1, min(int(limit or 20), 100))
+    hits = None
+    if not since:
+        try:
+            store = _get_store()
+            md_index.ensure_index(store, CODE_ROOT)
+            qvec = None
+            try:
+                emb = _get_embedder()
+                if emb.enabled:
+                    qvec = emb.embed_one(q)
+            except Exception:
+                qvec = None
+            hits = md_index.search(
+                store, q, scope=scope or None, kind=kind or None,
+                since=None, limit=limit_n, query_vec=qvec,
+            )
+        except Exception:
+            hits = None
+    if hits is None:
+        hits = mc.search_files(
+            q, code_root=CODE_ROOT, scope=scope or None, kind=kind or None,
+            since=since or None, limit=limit_n,
+        )
     clipped = [{**h, "text": _clip(h.get("text"), TOOL_EXCERPT_CHARS)["text"]} for h in hits]
     return json.dumps({"ok": True, "query": q, "count": len(clipped), "hits": clipped}, ensure_ascii=False)
 

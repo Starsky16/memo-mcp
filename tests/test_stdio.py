@@ -30,10 +30,20 @@ class StdioProtocolTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
+        memo_home = root / ".dsh" / "memo-mcp"
+        memo_home.mkdir(parents=True, exist_ok=True)
+        demo = root / "code" / "eng" / "memory" / "repos" / "Demo.md"
+        demo.parent.mkdir(parents=True, exist_ok=True)
+        demo.write_text(
+            "---\ndescription: 测试文档\n---\n\n"
+            "# Demo\n\n## 关键坑\n\n- 独特关键词只在索引里出现\n",
+            encoding="utf-8",
+        )
+        self._memo_home = memo_home
         env = os.environ.copy()
         env.update({
             "DSH_HOME": str(root / ".dsh"),
-            "MEMO_MCP_HOME": str(root / ".dsh" / "memo-mcp"),
+            "MEMO_MCP_HOME": str(memo_home),
             "CODE_ROOT": str(root / "code"),
             "MEMO_MCP_MODEL_DIR": str(root / "models"),
         })
@@ -129,6 +139,17 @@ class StdioProtocolTest(unittest.TestCase):
         self.assertEqual(self._request("ping", {})["result"], {})
         unknown = self._request("no/such/method", {})
         self.assertEqual(unknown["error"]["code"], -32601)
+
+    def test_memories_search_uses_md_index(self):
+        self._initialize()
+        res = self._request("tools/call", {
+            "name": "memories_search", "arguments": {"query": "独特关键词"},
+        })
+        self.assertFalse(res["result"].get("isError"))
+        payload = json.loads(res["result"]["content"][0]["text"])
+        self.assertEqual(payload["count"], 1)
+        self.assertEqual(payload["hits"][0]["rel"], "memory/repos/Demo.md")
+        self.assertTrue((self._memo_home / ".md-index.json").exists())
 
 
 if __name__ == "__main__":

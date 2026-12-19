@@ -1039,6 +1039,8 @@ class MemoryStore:
         log: bool = True,
         scopes: Sequence[str] | None = None,
         requester: str = "",
+        only_ids: set[int] | None = None,
+        ignore_visibility: bool = False,
     ) -> list[Hit]:
         now = float(now if now is not None else time.time())
 
@@ -1055,6 +1057,8 @@ class MemoryStore:
         vec = self.vec_search(query_vec) if query_vec is not None else {}
 
         candidates = set(bm25) | set(vec)
+        if only_ids is not None:
+            candidates &= only_ids
         if not candidates:
             if log:
                 self._log_search(query, 0, None, None, None, "no_match")
@@ -1084,7 +1088,7 @@ class MemoryStore:
             if scopes and sc not in scopes:
                 continue
             vis = meta[5] if len(meta) > 5 else "public"
-            if not visible_to(vis, requester, sc):
+            if not ignore_visibility and not visible_to(vis, requester, sc):
                 continue
             b_raw = bm25.get(mid, 0.0)
             v_raw = max(0.0, vec.get(mid, 0.0))

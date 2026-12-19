@@ -1,0 +1,4 @@
+# bge-small-zh-v1.5 int8 ONNX（Xenova/bge-small-zh-v1.5）· 2026-11-29 实测
+# 路径是模型目录内的文件名；tools/fetch-embed-model.sh 下载后逐条校验。
+b9837c19ce154ff0726d398ee77abbc03a7faf0476c6f93016c84e531be7ebb5  model_int8.onnx
+48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26  tokenizer.json

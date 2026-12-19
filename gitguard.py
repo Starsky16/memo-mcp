@@ -1,38 +1,34 @@
-"""提交前的记忆校验（T19，2026-12-06）。
+"""提交前的记忆校验。
 
-`POST /git/check` 的实现：把「暂存区里即将入库的东西」按记忆规矩过一遍，
-不通过就**拒绝提交**（`memo_status` 拿到失败项列表，agent 自己修）。
+把「暂存区里即将入库的东西」按记忆规矩过一遍，不通过就**拒绝提交**
+（`memo_status` 拿到失败项列表，agent 自己修）。
 
-为什么服务端也做一套（`cli/lib/check.js` 已经有 `check --staged`）：
-`memo_status` 是**唯一** git 工具，它不能要求调用方先手工跑 CLI；而 CLI 的
-`check --staged` 会把 `personal` scope 整个过滤掉（私人记忆不参与
-强制校验），私人记忆就没人管了。T20 之后私人记忆也走同一套写入工具，
-提交前必须同样过闸。
-
-⚠️ **规则必须与 `cli/lib/check.js` 一致**（体积 20480/18432、log 只追加、
-目录内文件要 description、软链被写成普通文件）。改阈值时三处一起改：
-`cli/lib/check.js`、`lib/memo-write.mjs`、这里。
+这里是唯一的完整校验实现：体积 20480/18432、log 只追加、目录内文件要
+description 且不超过 80 字、软链被写成普通文件。
 
 检查项（`staged` 口径，⛔ 不看工作区）：
 
 1. log 只追加：`*.log.md` 与私人记忆 `journal/*.md` 的暂存 diff 里
    不得出现删除行（合并提交例外，否则冲突解决会被自己的闸门卡死）
 2. 结论文件 ≤ 20480B（`memory/repos/*.md`、`memory/global/*.md`）
-3. 结论文件 front matter 要有 `description`
+3. 目录内文件（status / digest / prose / index）front matter 要有
+   `description`；任何 `description` 都不超过 80 字
 4. 软链被写成普通文件：`git diff --cached --name-status` 里的 `T`
 """
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 
 LIMIT = 20480
 SOFT = 18432
 
-# 结论文件（受体积与 description 约束）。私人记忆的 `memory/0X-*.md` 是散文式、
-# 不进体积闸，不在这个集合里 —— 与 CLI 的 `kind === 'status'` 口径一致。
-_STATUS_RE = ("memory/repos/", "memory/global/")
+# 目录内文件必须带 description（旧 CLI 的 CATALOG_KINDS 口径）
+_CATALOG_KINDS = frozenset({"status", "digest", "prose", "index"})
+# 工程记忆的 history 文件，如 `<仓>.history.md` / `<仓>.history-01-主题.md`
+_HISTORY_RE = re.compile(r"^memory/repos/.+?\.history(-\d+-.*)?\.md$")
 # 只追加的文件：工程日志 + 私人 journal
 _APPEND_ONLY_SUFFIX = ".log.md"
 _APPEND_ONLY_PREFIX = "journal/"
@@ -95,18 +91,34 @@ def _description(text: str) -> str | None:
     return None
 
 
-def _is_status_file(rel: str) -> bool:
-    """结论文件（受体积与 description 约束）。
+def _kind_of(rel: str) -> str | None:
+    """仓库相对路径 → 记忆文件 kind；无法推断返回 None。
 
-    ⚠️ `.log.md` 与 `.history-NN-*.md` 虽然同目录，但 kind 是 log / history，
-    **不受这两条约束**（CLI 侧的 `kind === 'status'` 口径相同）。漏了这个判断
-    会让「正常追加 log」也被要求 description —— 本轮实测踩到。
+    同时覆盖工程记忆仓与私人记忆仓（gitguard 只看仓库内相对路径）：
+    `memory/repos/*`、`memory/global/*`、`rules/*`，以及私人仓的
+    `memory/*.md`（prose / INDEX 是 index）与 `journal/*.md`。
     """
     if not rel.endswith(".md"):
-        return False
-    if rel.endswith(_APPEND_ONLY_SUFFIX) or ".history" in rel:
-        return False
-    return any(rel.startswith(p) for p in _STATUS_RE)
+        return None
+    if rel.startswith("memory/repos/"):
+        if rel.endswith(_APPEND_ONLY_SUFFIX):
+            return "log"
+        if _HISTORY_RE.match(rel):
+            return "history"
+        return "status"
+    if rel == "memory/global/global.log.md":
+        return "log"
+    if rel == "memory/global/project_memory.md":
+        return "status"
+    if rel.startswith("rules/"):
+        return "rule"
+    if rel == "memory/INDEX.md":
+        return "index"
+    if rel.startswith("memory/"):
+        return "prose"
+    if rel.startswith("journal/"):
+        return "journal"
+    return None
 
 
 def _is_append_only(rel: str) -> bool:
@@ -172,7 +184,8 @@ def check(root: str, paths: list[str] | None = None) -> dict:
                 })
 
         # 2) 结论文件体积
-        if _is_status_file(rel):
+        kind = _kind_of(rel)
+        if kind == "status":
             size = len(content.encode("utf-8"))
             if size > LIMIT:
                 res["errors"].append({
@@ -184,9 +197,16 @@ def check(root: str, paths: list[str] | None = None) -> dict:
                     "rel": rel,
                     "message": f"暂存版本 {size}B 接近上限 {SOFT}B，建议拆分",
                 })
-            # 3) 结论文件 front matter 要有 description
-            if not _description(content):
-                res["errors"].append({"rel": rel, "message": "暂存版本缺少 front matter description"})
+
+        # 3) 目录内文件 description 必填；任何 description 长度 ≤ 80 字
+        description = _description(content)
+        if kind in _CATALOG_KINDS and not description:
+            res["errors"].append({"rel": rel, "message": "暂存版本缺少 front matter description"})
+        if description and len(description) > 80:
+            res["errors"].append({
+                "rel": rel,
+                "message": f"暂存版本 description 过长（{len(description)} 字，上限 80）",
+            })
 
     res["ok"] = len(res["errors"]) == 0
     return res

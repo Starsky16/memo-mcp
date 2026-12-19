@@ -6,7 +6,7 @@
 两类记忆：
 
 - **对话记忆** —— SQLite 里的原话、事实、事件，BM25 + 向量混合检索
-- **工程记忆** —— 一堆 Markdown 文件，按路径推断 scope 与类型，子串匹配
+- **工程记忆** —— 一堆 Markdown 文件，按路径推断 scope 与类型；优先走 SQLite 派生索引（BM25/向量），缺索引时回退子串匹配
 
 ## 为什么是 MCP
 
@@ -33,6 +33,8 @@
 | 位置 | 内容 |
 | --- | --- |
 | `$MEMO_MCP_HOME/memories.db` | SQLite：`memory` 主表 + BM25 倒排 + 向量列 |
+| `$MEMO_MCP_HOME/.md-index.json` | 工程记忆派生索引的增量快照（可删，下次重建会重新生成） |
+| `$MEMO_MCP_HOME/backups/` | `tools/backup.py` 的备份 |
 | `$CODE_ROOT/<工程记忆仓>/memory/` | 工程记忆（Markdown，唯一事实源） |
 | `$CODE_ROOT/<私人记忆仓>/` | 私人记忆 |
 | `$MEMO_MCP_MODEL_DIR/` | 本地向量模型（可选） |
@@ -96,6 +98,27 @@ python3 -m venv "$MEMO_MCP_HOME/venv"
 ```
 
 工具名会变成 `mcp__mem__memories_search` 这样的形式。其它支持 stdio MCP 的宿主同理。
+
+## 索引与维护
+
+`memories_search` 优先查工程记忆的 SQLite 派生索引（按 `##` 切节，BM25；配了本地向量模型时也走向量）；
+没有索引或出错时回退到原来的 Markdown 子串检索。md 仍是唯一事实源。
+
+```bash
+# 重建/更新工程记忆索引（默认按快照增量；--full 全量，--dry-run 只统计）
+python3 md_index.py
+
+# 备份 / 列表 / 恢复
+python3 tools/backup.py backup --keep 7
+python3 tools/backup.py list
+python3 tools/backup.py restore memories-20261219-120000.db
+
+# 可选：下载本地向量模型（--deps 顺便装可选依赖）
+bash tools/fetch-embed-model.sh
+
+# 跑最小测试
+python3 -m unittest discover -s tests -v
+```
 
 ## 设计要点
 
