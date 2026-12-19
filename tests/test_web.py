@@ -104,6 +104,18 @@ class WebTest(unittest.TestCase):
         self.assertTrue(g["ok"])
         self.assertIn("repos", g)
 
+    def test_index_html_requires_token_and_has_panes(self):
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen("http://127.0.0.1:18090/", timeout=5)
+        self.assertEqual(ctx.exception.code, 401)
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:18090/?token={TOKEN}", timeout=5) as r:
+            html = r.read().decode("utf-8")
+        self.assertIn("memo-mcp", html)
+        for pane in ("概览", "工程记忆", "检索", "体检", "Git 同步"):
+            self.assertIn(pane, html)
+        self.assertIn("--accent", html)  # 主题变量
+
 
 if __name__ == "__main__":
     unittest.main()

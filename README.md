@@ -145,6 +145,10 @@ MEMO_WEB_TOKEN=<口令> python3 tools/web.py --host 0.0.0.0 --port 8090
 | `/api/doctor` | 工程记忆体检（与 `memo_doctor` 同口径） |
 | `/api/git` | `memo_status` 的只读 git 状态 |
 
+首页 (`/?token=<口令>`) 是一个自带的管理界面（单文件、无外部依赖）：顶部标题 + 版本徽章，
+下方两行 chip 导航（概览 / 工程记忆 / 检索 / 体检 / Git 同步），内容用卡片呈现，
+深浅色跟随系统。布局与旧 `dsh-memories` 面板对齐（chip 导航 + 卡片内容区）。
+
 ⚠️ 默认监听 `0.0.0.0`，请务必设强 token 并用防火墙限制来源；不需要远程访问时改成 `--host 127.0.0.1`。
 
 ## 设计要点
