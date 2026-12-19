@@ -4,7 +4,9 @@
 - 扫描根缺失
 - 目录内文件（in_catalog）缺 front matter description
 - 结论文件（status）> 20480B
-- 有记忆无仓库 / 有 .git 无记忆文件，待补
+- 有 .git 无记忆文件，待补
+
+不检查「有记忆无仓库」：记忆文件跨机同步，某台机器没 clone 某个仓属正常。
 
 外加 description 过长（>80 字）与接近上限的提示（与 gitguard 的阈值一致）。
 """
@@ -62,9 +64,6 @@ def report(code_root: str | None = None) -> dict:
     except OSError:
         pass
     have = set(repo_dirs)
-    for r in repos:
-        if r not in have:
-            issues.append(f"{r}: 有记忆无仓库（可能是未 clone，或仓库已删需清理记忆）")
     for d in repo_dirs:
         if d not in repos:
             issues.append(f"{d}: 有 .git 无记忆文件，待补")

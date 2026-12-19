@@ -528,7 +528,7 @@ def memo_status(
 
 @server.tool
 def memo_doctor() -> str:
-    """工程记忆体检（只读）：扫描根缺失、目录内文件缺 description / description 过长、结论文件超 20480B、有记忆无仓库、有 .git 无记忆文件。"""
+    """工程记忆体检（只读）：扫描根缺失、目录内文件缺 description / description 过长、结论文件超 20480B、有 .git 无记忆文件。本机没 clone 某仓（有记忆无仓库）不算问题。"""
     return json.dumps(mdoctor.report(CODE_ROOT), ensure_ascii=False)
 
 

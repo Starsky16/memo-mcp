@@ -27,7 +27,7 @@
 | `append_log` | 往 Markdown 日志追加一条日期叙事 |
 | `split_history` | 拆超过体积上限的结论文件 |
 | `memo_status` | 查 / 提交 / 推送记忆仓库的 git 状态 |
-| `memo_doctor` | 工程记忆体检（只读）：扫描根缺失、缺 description / 过长、超 20480B、有记忆无仓库、有 .git 无记忆文件 |
+| `memo_doctor` | 工程记忆体检（只读）：扫描根缺失、缺 description / 过长、超 20480B、有 .git 无记忆文件 |
 
 ## 数据
 
@@ -122,7 +122,8 @@ python3 -m unittest discover -s tests -v
 ```
 
 `memo_doctor` 是工程记忆的只读体检（原 `dsh-memories doctor` 口径）：
-扫「扫描根缺失 / 目录内文件缺 description / description 过长 / 结论文件超 20480B / 有记忆无仓库 / 有 .git 无记忆文件」。
+扫「扫描根缺失 / 目录内文件缺 description / description 过长 / 结论文件超 20480B / 有 .git 无记忆文件」。
+「有记忆无仓库」不检查——记忆文件跨机同步，本机没 clone 某个仓属正常。
 
 ## 设计要点
 

@@ -58,11 +58,11 @@ class DoctorTest(unittest.TestCase):
         self.assertTrue(any("缺 description" in i for i in rep["issues"]), rep["issues"])
         self.assertTrue(any("超上限" in i for i in rep["issues"]), rep["issues"])
 
-    def test_repo_without_dir_and_dir_without_memory(self):
+    def test_repo_without_dir_not_reported_dir_without_memory_reported(self):
         self._write("eng/memory/repos/Ghost.md", FM + BODY)
         (self.code / "lonely" / ".git").mkdir(parents=True)
         rep = doctor.report(str(self.code))
-        self.assertTrue(any("有记忆无仓库" in i for i in rep["issues"]), rep["issues"])
+        self.assertFalse(any("有记忆无仓库" in i for i in rep["issues"]), rep["issues"])
         self.assertTrue(any("有 .git 无记忆文件" in i for i in rep["issues"]), rep["issues"])
 
     def test_personal_scope_skipped(self):
