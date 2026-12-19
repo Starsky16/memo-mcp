@@ -28,12 +28,12 @@ for f in server.py memory_core.py embedding.py gitguard.py gitsync.py memo_write
 done
 # 可选工具脚本（备份 / 模型下载 / 打包脚本本身）
 cp "$REPO/tools/backup.py" "$REPO/tools/fetch-embed-model.sh" \
-   "$REPO/tools/embed-model.sha256" "$STAGE/tools/"
+   "$REPO/tools/embed-model.sha256" "$REPO/tools/web.py" "$STAGE/tools/"
 
 # 纯标准库自检：包内文件齐、没有测试/缓存/数据库混入
 cd "$STAGE"
 for f in server.py memory_core.py version.py schema.sql requirements.txt README.md \
-         tools/backup.py tools/fetch-embed-model.sh; do
+         tools/backup.py tools/fetch-embed-model.sh tools/web.py; do
   [ -f "$f" ] || { echo "包里缺 $f" >&2; exit 1; }
 done
 if find . -type d \( -name tests -o -name __pycache__ -o -name venv -o -name .git \) \

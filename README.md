@@ -125,6 +125,28 @@ python3 -m unittest discover -s tests -v
 扫「扫描根缺失 / 目录内文件缺 description / description 过长 / 结论文件超 20480B / 有 .git 无记忆文件」。
 「有记忆无仓库」不检查——记忆文件跨机同步，本机没 clone 某个仓属正常。
 
+## Web 管理端口（只读）
+
+`tools/web.py` 提供一个标准库 HTTP 管理端口，**只读**，不做任何写入/重建/备份：
+
+```bash
+MEMO_WEB_TOKEN=<口令> python3 tools/web.py --host 0.0.0.0 --port 8090
+# 默认 0.0.0.0:8090；token 从 MEMO_WEB_TOKEN 读，未设置就拒绝启动（避免裸奔）
+```
+
+访问时带 `?token=<口令>` 或请求头 `X-Memo-Token: <口令>`。端点：
+
+| 端点 | 作用 |
+| --- | --- |
+| `/api/status` | 版本、DB 统计（记忆/词项/向量数）、10 个工具列表 |
+| `/api/catalog` | 工程记忆目录（可加 `?scope=`） |
+| `/api/open?rel=<路径>` | 读一篇工程记忆（rel 来自 catalog） |
+| `/api/search?q=<关键词>` | 工程记忆子串检索 |
+| `/api/doctor` | 工程记忆体检（与 `memo_doctor` 同口径） |
+| `/api/git` | `memo_status` 的只读 git 状态 |
+
+⚠️ 默认监听 `0.0.0.0`，请务必设强 token 并用防火墙限制来源；不需要远程访问时改成 `--host 127.0.0.1`。
+
 ## 设计要点
 
 - **对话记忆的可见性**：`scope` 决定「在哪个抽屉」，`visibility` 决定「谁能开这个抽屉」，
