@@ -63,12 +63,15 @@ rules/                              规则
 
 ## 依赖
 
-`requirements.txt` 里的 `mcp` / `numpy` 是必需；`onnxruntime` / `tokenizers` 可选 ——
-装不上或模型文件不在就自动退化成纯词法检索，服务不报错。
+需要 Python 3.11+。`requirements.txt` 里的 `zeromcp` / `numpy` 是必需；本地向量模型依赖在
+`requirements-embed.txt`（`onnxruntime` / `tokenizers`），可选 —— 装不上或模型文件不在就自动退化成纯词法检索，服务不报错。
+MCP 传输层用纯 Python 的 `zeromcp`，不依赖官方 `mcp` SDK 及其 Rust 扩展（`pydantic-core` / `rpds-py`）。
 
 ```bash
 python3 -m venv "$MEMO_MCP_HOME/venv"
 "$MEMO_MCP_HOME/venv/bin/pip" install -r requirements.txt
+# 需要本地向量时再装（Termux 等没有轮子的平台可跳过）
+"$MEMO_MCP_HOME/venv/bin/pip" install -r requirements-embed.txt
 ```
 
 ## 接入宿主

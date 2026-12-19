@@ -1,7 +1,6 @@
 # memo-mcp —— 记忆 MCP 服务器
-# 核心：纯标准库 SQLite（BM25 + 向量），不装任何东西也能跑（向量缺席自动降级）
-mcp>=2.0
+# MCP 传输层（纯 Python，无 Rust/原生依赖）
+zeromcp==1.10.3
+# 核心检索/向量计算
 numpy>=1.26
-# 本地向量（可选，装不上只退化词法检索，不影响服务）
-onnxruntime>=1.17
-tokenizers>=0.20
+# 本地向量模型依赖见 requirements-embed.txt（可选；没有轮子可不装）

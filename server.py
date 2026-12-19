@@ -28,8 +28,7 @@ import sys
 import threading
 from typing import Annotated
 
-from mcp.server.mcpserver import MCPServer
-from pydantic import Field
+from zeromcp import McpServer
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -126,27 +125,22 @@ def _get_embedder():
 # MCP server
 # ---------------------------------------------------------------------------
 
-server = MCPServer("memo-mcp")
+server = McpServer("memo-mcp")
+# 工具抛异常时 zeromcp 默认把完整 traceback 回给客户端；这里只回一行错误消息。
+server.tools.redact_exceptions = True
 
 
 # ---- 读：Markdown 工程记忆 ------------------------------------------------
 
-@server.tool(
-    name="memories_search",
-    description=(
-        "在写下来的工程记忆里检索（各仓的结论/日志/规则，以及个人记忆）。"
-        "查的是文档里明确写下的结论，适合回答「当时是怎么定案的」「某件事的坑是什么」。"
-        "可以按 scope（如 repo:ClassIsland、personal、global）和 kind"
-        "（status/log/history/rule/prose/journal/index）收窄。"
-    ),
-)
+@server.tool
 def memories_search(
-    query: Annotated[str, Field(description="关键词。中文两字词也能查（子串匹配）")],
-    scope: Annotated[str, Field(description="限定范围，如 repo:ClassIsland / personal / global")] = "",
-    kind: Annotated[str, Field(description="限定类型：status / log / history / rule / prose / journal / index")] = "",
-    since: Annotated[str, Field(description="只查这之后的小节（YYYY-MM-DD，仅对 log/history 生效）")] = "",
-    limit: Annotated[int, Field(description="最多返回几条，默认 20")] = 20,
+    query: Annotated[str, "关键词。中文两字词也能查（子串匹配）"],
+    scope: Annotated[str, "限定范围，如 repo:ClassIsland / personal / global"] = "",
+    kind: Annotated[str, "限定类型：status / log / history / rule / prose / journal / index"] = "",
+    since: Annotated[str, "只查这之后的小节（YYYY-MM-DD，仅对 log/history 生效）"] = "",
+    limit: Annotated[int, "最多返回几条，默认 20"] = 20,
 ) -> str:
+    """在写下来的工程记忆里检索（各仓的结论/日志/规则，以及个人记忆）。查的是文档里明确写下的结论，适合回答「当时是怎么定案的」「某件事的坑是什么」。可以按 scope（如 repo:ClassIsland、personal、global）和 kind（status/log/history/rule/prose/journal/index）收窄。"""
     q = str(query or "").strip()
     if not q:
         raise ValueError("memories_search: query 不能为空")
@@ -158,38 +152,34 @@ def memories_search(
     return json.dumps({"ok": True, "query": q, "count": len(clipped), "hits": clipped}, ensure_ascii=False)
 
 
-@server.tool(name="memories_open", description="打开一份工程记忆的全文（用 memories_search 拿到的 rel 路径）。")
-def memories_open(rel: Annotated[str, Field(description="文件路径，如 memory/repos/ClassIsland.md")]) -> str:
+@server.tool
+def memories_open(rel: Annotated[str, "文件路径，如 memory/repos/ClassIsland.md"]) -> str:
+    """打开一份工程记忆的全文（用 memories_search 拿到的 rel 路径）。"""
     r = str(rel or "").strip()
     if not r:
         raise ValueError("memories_open: rel 不能为空")
     return json.dumps(mc.open_file(r, code_root=CODE_ROOT), ensure_ascii=False)
 
 
-@server.tool(name="memories_catalog", description="列出工程记忆文件的目录（一行一文件）。")
+@server.tool
 def memories_catalog(
-    scope: Annotated[str, Field(description="限定范围，如 repo:ClassIsland / personal / global")] = "",
-    include_all: Annotated[bool, Field(description="是否列出所有 scope（含 personal）")] = False,
+    scope: Annotated[str, "限定范围，如 repo:ClassIsland / personal / global"] = "",
+    include_all: Annotated[bool, "是否列出所有 scope（含 personal）"] = False,
 ) -> str:
+    """列出工程记忆文件的目录（一行一文件）。"""
     res = mc.catalog_files(code_root=CODE_ROOT, scope=scope or None, include_all=bool(include_all))
     return json.dumps(res, ensure_ascii=False)
 
 
 # ---- 读：SQLite 对话记忆 --------------------------------------------------
 
-@server.tool(
-    name="memories_recall",
-    description=(
-        "检索「对话记忆」——你和我聊过的话里存下来的原话、事实、事件。"
-        "与 memories_search 不同：那个查写下来的工程文档，这个查聊天中沉淀的记忆库。"
-        "每条只给摘录（约 200 字），要原文用返回的 ref 调 memories_read。"
-    ),
-)
+@server.tool
 def memories_recall(
-    query: Annotated[str, Field(description="关键词或一句话。中文两字词也能查")],
-    tier: Annotated[str, Field(description="限定层级：L0 原话 / L1 事实 / L3 事件；不传则全部")] = "",
-    limit: Annotated[int, Field(description="最多返回几条，默认 8、最多 20")] = 8,
+    query: Annotated[str, "关键词或一句话。中文两字词也能查"],
+    tier: Annotated[str, "限定层级：L0 原话 / L1 事实 / L3 事件；不传则全部"] = "",
+    limit: Annotated[int, "最多返回几条，默认 8、最多 20"] = 8,
 ) -> str:
+    """检索「对话记忆」——你和我聊过的话里存下来的原话、事实、事件。与 memories_search 不同：那个查写下来的工程文档，这个查聊天中沉淀的记忆库。每条只给摘录（约 200 字），要原文用返回的 ref 调 memories_read。"""
     q = str(query or "").strip()
     if not q:
         raise ValueError("memories_recall: query 不能为空")
@@ -218,14 +208,9 @@ def memories_recall(
                       ensure_ascii=False)
 
 
-@server.tool(
-    name="memories_read",
-    description=(
-        "按 ref 读一条「对话记忆」的原文（ref 来自 memories_recall）。"
-        "原文被改过时会返回 sourceChanged 和一个新 ref。"
-    ),
-)
-def memories_read(ref: Annotated[str, Field(description="memories_recall 返回的 ref（m1.…）")]) -> str:
+@server.tool
+def memories_read(ref: Annotated[str, "memories_recall 返回的 ref（m1.…）"]) -> str:
+    """按 ref 读一条「对话记忆」的原文（ref 来自 memories_recall）。原文被改过时会返回 sourceChanged 和一个新 ref。"""
     r = str(ref or "").strip()
     if not r:
         raise ValueError("memories_read: ref 不能为空")
@@ -287,22 +272,15 @@ def _write_and_report(mutate, repo, kind, topic, date, message, tool_name) -> di
     return out
 
 
-@server.tool(
-    name="remember_conclusion",
-    description=(
-        "把一条**结论**写进仓库记忆的指定节。结论 = 「以后该怎么做」，不是「今天做了什么」。"
-        "跟 append_log 的分工：这个是结论（写进 <仓>.md，按需用 memories_open 读），那个是叙事（写进 .log.md）。"
-        "它只负责插入，不会删改已有内容——要推翻旧结论用 Edit 手工改。"
-        "⚠️ 返回 ok:false 不代表没写进去：文件可能已写入、只是没提交，看 wrote 字段。"
-    ),
-)
+@server.tool
 def remember_conclusion(
-    repo: Annotated[str, Field(description="仓名（如某个项目仓）、global，或 personal")],
-    section: Annotated[str, Field(description="节名（如 关键坑 / 工程惯例 / 待办）；前缀匹配即可")],
-    text: Annotated[str, Field(description="结论正文，一条 bullet 的内容，不要带开头的「- 」")],
-    message: Annotated[str, Field(description="commit 信息。写清这次加了什么、为什么")],
-    topic: Annotated[str, Field(description="只在 repo='personal' 时用：主题文件名（如 02-personality）")] = "",
+    repo: Annotated[str, "仓名（如某个项目仓）、global，或 personal"],
+    section: Annotated[str, "节名（如 关键坑 / 工程惯例 / 待办）；前缀匹配即可"],
+    text: Annotated[str, "结论正文，一条 bullet 的内容，不要带开头的「- 」"],
+    message: Annotated[str, "commit 信息。写清这次加了什么、为什么"],
+    topic: Annotated[str, "只在 repo='personal' 时用：主题文件名（如 02-personality）"] = "",
 ) -> str:
+    """把一条**结论**写进仓库记忆的指定节。结论 = 「以后该怎么做」，不是「今天做了什么」。跟 append_log 的分工：这个是结论（写进 <仓>.md，按需用 memories_open 读），那个是叙事（写进 .log.md）。它只负责插入，不会删改已有内容——要推翻旧结论用 Edit 手工改。⚠️ 返回 ok:false 不代表没写进去：文件可能已写入、只是没提交，看 wrote 字段。"""
     r = str(repo or "").strip()
     sec = str(section or "").strip()
     body = str(text or "").strip()
@@ -327,20 +305,14 @@ def remember_conclusion(
     return json.dumps(out, ensure_ascii=False)
 
 
-@server.tool(
-    name="append_log",
-    description=(
-        "往仓库的事件日志（<仓>.log.md）追加一条日期叙事。"
-        "什么时候用：干完一件事、收工的时候。写「今天做了什么」，不写结论。"
-        "同日期的小节已存在就追加到它末尾，否则新建一个小节。"
-    ),
-)
+@server.tool
 def append_log(
-    repo: Annotated[str, Field(description="仓名（如某个项目仓）、global，或 personal")],
-    text: Annotated[str, Field(description="这一条叙事，不要带开头的「- 」")],
-    message: Annotated[str, Field(description="commit 信息，写清这次记了什么")],
-    date: Annotated[str, Field(description="日期 YYYY-MM-DD，默认今天（本地时区）")] = "",
+    repo: Annotated[str, "仓名（如某个项目仓）、global，或 personal"],
+    text: Annotated[str, "这一条叙事，不要带开头的「- 」"],
+    message: Annotated[str, "commit 信息，写清这次记了什么"],
+    date: Annotated[str, "日期 YYYY-MM-DD，默认今天（本地时区）"] = "",
 ) -> str:
+    """往仓库的事件日志（<仓>.log.md）追加一条日期叙事。什么时候用：干完一件事、收工的时候。写「今天做了什么」，不写结论。同日期的小节已存在就追加到它末尾，否则新建一个小节。"""
     r = str(repo or "").strip()
     body = str(text or "").strip()
     msg = str(message or "").strip()
@@ -360,20 +332,15 @@ def append_log(
     return json.dumps(out, ensure_ascii=False)
 
 
-@server.tool(
-    name="split_history",
-    description=(
-        "结论文件超过 18432B 时用：把点名的节搬到 history-NN-<主题>.md，主文件只留索引。"
-        "会校验零丢失，不通过就一个文件都不写。只搬你在 sections 里点名的节。"
-    ),
-)
+@server.tool
 def split_history(
-    repo: Annotated[str, Field(description="仓名（如某个项目仓）")],
-    sections: Annotated[list[str], Field(description="要搬走的节名（前缀匹配）。只搬这些")],
-    topic: Annotated[str, Field(description="主题，用于生成文件名，如「早期迭代」")],
-    message: Annotated[str, Field(description="commit 信息，写清拆了什么、为什么")],
-    summary: Annotated[str, Field(description="一句话摘要，写进主文件的归档表")] = "",
+    repo: Annotated[str, "仓名（如某个项目仓）"],
+    sections: Annotated[list[str], "要搬走的节名（前缀匹配）。只搬这些"],
+    topic: Annotated[str, "主题，用于生成文件名，如「早期迭代」"],
+    message: Annotated[str, "commit 信息，写清拆了什么、为什么"],
+    summary: Annotated[str, "一句话摘要，写进主文件的归档表"] = "",
 ) -> str:
+    """结论文件超过 18432B 时用：把点名的节搬到 history-NN-<主题>.md，主文件只留索引。会校验零丢失，不通过就一个文件都不写。只搬你在 sections 里点名的节。"""
     r = str(repo or "").strip()
     secs = [str(s) for s in (sections or []) if str(s or "").strip()]
     top = str(topic or "").strip()
@@ -424,23 +391,13 @@ def _git_proxy() -> str:
     return (os.environ.get("CMEM_GIT_PROXY") or "").strip()
 
 
-@server.tool(
-    name="memo_status",
-    description=(
-        "查写了什么、有没有推上去；写完记忆用它提交推送、推失败时用它补救。"
-        "返回 branch / upstream / clean / changed / unpushed / behind。"
-        "action 省略 = 只查（纯本地，不联网）；"
-        "'commit' = 校验 + 提交（不推，必须给 message）；"
-        "'push' = 把已提交未推的推上去；"
-        "'sync' = 校验 + 提交 + 推送；"
-        "'pull' = 从远端拉最新。"
-    ),
-)
+@server.tool
 def memo_status(
-    action: Annotated[str, Field(description="省略 = 只查；'commit' / 'push' / 'sync' / 'pull'")] = "",
-    message: Annotated[str, Field(description="action='commit'/'sync' 时必填")] = "",
-    paths: Annotated[list[str] | None, Field(description="指定文件（相对所属仓根）")] = None,
+    action: Annotated[str, "省略 = 只查；'commit' / 'push' / 'sync' / 'pull'"] = "",
+    message: Annotated[str, "action='commit'/'sync' 时必填"] = "",
+    paths: Annotated[list[str] | None, "指定文件（相对所属仓根）"] = None,
 ) -> str:
+    """查写了什么、有没有推上去；写完记忆用它提交推送、推失败时用它补救。返回 branch / upstream / clean / changed / unpushed / behind。action 省略 = 只查（纯本地，不联网）；'commit' = 校验 + 提交（不推，必须给 message）；'push' = 把已提交未推的推上去；'sync' = 校验 + 提交 + 推送；'pull' = 从远端拉最新。"""
     act = str(action or "").strip().lower()
     msg = str(message or "").strip()
     raw_paths = [str(p).strip() for p in (paths or []) if str(p or "").strip()]
@@ -547,4 +504,4 @@ def memo_status(
 
 
 if __name__ == "__main__":
-    server.run(transport="stdio")
+    server.stdio()
