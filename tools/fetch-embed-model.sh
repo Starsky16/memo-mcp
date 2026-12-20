@@ -7,23 +7,16 @@
 # 为什么不用「启动时自动下载」：首启会卡、离线/被墙就起不来。这里做成一条可重复命令，
 # 下完校验 sha256（tools/embed-model.sha256），模型目录可用 MEMO_MCP_MODEL_DIR 覆盖。
 [ -n "$BASH_VERSION" ] || exec bash "$0" "$@"
-set -euo pipefail
+set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DSH_HOME="${DSH_HOME:-$HOME/.dsh}"
 MCP_HOME="${MEMO_MCP_HOME:-$DSH_HOME/memo-mcp}"
 MODEL_DIR="${MEMO_MCP_MODEL_DIR:-$DSH_HOME/models/bge-small-zh-v1.5}"
 SUMS="$REPO/tools/embed-model.sha256"
-FILES=(model_int8.onnx tokenizer.json)
 # 直连不一定通；按顺序试：直连 → 代理（若设置了）→ 镜像
-URLS=(
-  "https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model_int8.onnx"
-  "https://hf-mirror.com/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model_int8.onnx"
-)
-TOK_URLS=(
-  "https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/tokenizer.json"
-  "https://hf-mirror.com/Xenova/bge-small-zh-v1.5/resolve/main/tokenizer.json"
-)
+URLS="https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model_int8.onnx https://hf-mirror.com/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model_int8.onnx"
+TOK_URLS="https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/tokenizer.json https://hf-mirror.com/Xenova/bge-small-zh-v1.5/resolve/main/tokenizer.json"
 
 PY="${PYTHON:-}"
 if [ -z "$PY" ]; then
@@ -75,7 +68,7 @@ cd "$MODEL_DIR"
 # fetch <url> <out> [--noproxy]
 #   默认走环境里的代理；--noproxy 用于代理不通时直连
 fetch() {
-  local url="$1" out="$2" mode="${3:-}"
+  url="$1"; out="$2"; mode="${3:-}"
   if [ "$mode" = "--noproxy" ]; then
     curl -fSL --noproxy '*' --retry 1 --connect-timeout 15 -o "$out.part" "$url" || { rm -f "$out.part"; return 1; }
   else
@@ -88,7 +81,7 @@ verify_one() {  # verify_one <name>
   grep -v '^#' "$SUMS" | grep " $1\$" | sha256sum -c - >/dev/null 2>&1
 }
 
-for spec in "model_int8.onnx:${URLS[*]}" "tokenizer.json:${TOK_URLS[*]}"; do
+for spec in "model_int8.onnx:$URLS" "tokenizer.json:$TOK_URLS"; do
   name="${spec%%:*}"; urls="${spec#*:}"
   if [ -f "$name" ] && verify_one "$name"; then
     echo "  ✓ $name 已存在且校验通过"
