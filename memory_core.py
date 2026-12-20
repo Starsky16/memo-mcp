@@ -532,7 +532,8 @@ class MemoryStore:
     def _get_conn(self) -> sqlite3.Connection:
         conn = getattr(self._local, "conn", None)
         if conn is None:
-            conn = sqlite3.connect(self.path, check_same_thread=False, timeout=10.0)
+            conn = sqlite3.connect(self.path, check_same_thread=False, timeout=10.0,
+                                   factory=_RetryConnection)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON")
             # 写冲突时等待而不是立刻抛 "database is locked"
@@ -564,6 +565,43 @@ class MemoryStore:
         if conn is not None:
             conn.close()
             self._local.conn = None
+
+    def __enter__(self) -> "MemoryStore":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def health(self) -> dict[str, Any]:
+        """数据库健康快照：完整性检查、WAL 大小、行数、schema 版本。"""
+        try:
+            row = self.conn.execute("PRAGMA integrity_check").fetchone()
+            integrity = str(row[0]) if row else "unknown"
+        except Exception as exc:
+            integrity = f"error: {type(exc).__name__}: {exc}"
+        wal = self.path + "-wal"
+        try:
+            wal_bytes = os.path.getsize(wal) if os.path.exists(wal) else 0
+        except OSError:
+            wal_bytes = 0
+        memories = None
+        schema_version = None
+        try:
+            memories = self.conn.execute("SELECT COUNT(*) FROM memory").fetchone()[0]
+        except Exception:
+            pass
+        try:
+            row = self.conn.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()
+            schema_version = row[0] if row else None
+        except Exception:
+            pass
+        return {
+            "ok": integrity == "ok",
+            "integrity": integrity,
+            "wal_bytes": wal_bytes,
+            "memories": memories,
+            "schema_version": schema_version,
+        }
 
     def set_vec_model(self, model: str) -> None:
         """切换活跃向量模型；变了就清缓存（下次检索重建矩阵）。"""
@@ -1475,6 +1513,20 @@ class MemoryStore:
 # —— `ThreadingHTTPServer` 每个请求线程各有一条连接，WAL checkpoint 与写语句交错时
 # 撞锁。生产 QPS 低，撞的概率小，但撞上就是**检索 500**。
 _BUSY_MARKERS = ("database is locked", "database table is locked")
+
+
+class _RetryConnection(sqlite3.Connection):
+    """撞锁自动重试的连接：execute/executemany 走 _retry_busy。
+
+    只在 database is locked / table is locked 时重试（最多 3 次）；
+    其它 OperationalError 原样抛。tests/test_memory_core.py 有并发压力用例。
+    """
+
+    def execute(self, sql, parameters=()):
+        return _retry_busy(lambda: sqlite3.Connection.execute(self, sql, parameters))
+
+    def executemany(self, sql, parameters):
+        return _retry_busy(lambda: sqlite3.Connection.executemany(self, sql, parameters))
 
 
 def _is_busy_error(exc: BaseException) -> bool:

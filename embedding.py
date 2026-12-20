@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import sys
 import threading
 import time
 import urllib.error
@@ -193,8 +195,7 @@ class LocalEmbedder:
             self.last_error = f"tokenizer.json 不在：{tok_path}"
             return
         try:
-            import onnxruntime as ort  # noqa: PLC0415 - 可选依赖，用不到就不 import
-            from tokenizers import Tokenizer  # noqa: PLC0415
+            ort, Tokenizer = self._import_deps()
         except Exception as exc:  # noqa: BLE001 - 缺依赖必须降级
             self.last_error = f"缺依赖（pip install -r service/requirements-embed.txt）：{exc}"
             return
@@ -228,6 +229,35 @@ class LocalEmbedder:
             self._sess = None
             self._tok = None
             self.last_error = f"加载失败：{type(exc).__name__}: {exc}"
+
+    def _import_deps(self):
+        """import onnxruntime/tokenizers；venv 里没有时回落到系统 site-packages（Termux 常见）。"""
+        try:
+            import onnxruntime as ort  # noqa: PLC0415
+            from tokenizers import Tokenizer  # noqa: PLC0415
+            return ort, Tokenizer
+        except ImportError:
+            pass
+        candidates = []
+        if sys.platform == "android":
+            base = getattr(sys, "base_prefix", sys.prefix)
+            pyver = f"python{sys.version_info.major}.{sys.version_info.minor}"
+            candidates.append(os.path.join(base, "lib", pyver, "site-packages"))
+        try:
+            import site
+            candidates.extend(site.getsitepackages())
+        except Exception:
+            pass
+        added = False
+        for path in candidates:
+            if path and os.path.isdir(path) and path not in sys.path:
+                sys.path.append(path)
+                added = True
+        if added:
+            import onnxruntime as ort  # noqa: PLC0415
+            from tokenizers import Tokenizer  # noqa: PLC0415
+            return ort, Tokenizer
+        raise ImportError("onnxruntime / tokenizers 未安装")
 
     def _weight_fingerprint(self) -> str:
         """权重文件的内容指纹（12 位十六进制）。
@@ -286,6 +316,9 @@ class LocalEmbedder:
             "calls": self.calls,
             "failures": self.failures,
             "last_error": self.last_error,
+            "platform_warning": (
+                "onnxruntime 不支持 Android 平台声明；Termux 原生包实测可推理"
+                if sys.platform == "android" else None),
         }
 
     # -- 内部 ---------------------------------------------------------------

@@ -29,25 +29,40 @@ def report(code_root: str | None = None) -> dict:
 
     issues: list[str] = []
     warnings: list[str] = []
+    details: list[dict] = []
+
+    def add(severity: str, typ: str, message: str, rel: str = "", suggestion: str = "") -> None:
+        details.append({"severity": severity, "type": typ, "message": message,
+                        "rel": rel, "suggestion": suggestion})
+        if severity == "error":
+            issues.append(message)
+        else:
+            warnings.append(message)
 
     for miss in roots.get("missing") or []:
-        issues.append(f"扫描根缺失：{miss}")
+        add("error", "missing_scan_root", f"扫描根缺失：{miss}",
+            suggestion="检查 CODE_ROOT 与 MEMO_ENGINEERING_DIR/MEMO_PERSONAL_DIR，或创建缺失目录")
 
     for d in docs:
         if d.get("scope") == "personal":
             continue  # self-memory 只读检索，不参与强制体检（旧 doctorReport 同口径）
         rel = d.get("rel") or ""
         if d.get("in_catalog") and not d.get("description"):
-            issues.append(f"{rel}: 缺 description")
+            add("error", "missing_description", f"{rel}: 缺 description", rel,
+                "在 front matter 加 description: <一句话摘要>（≤80 字）")
         if d.get("kind") == "status":
             size = int(d.get("bytes") or 0)
             if size > LIMIT:
-                issues.append(f"{rel}: {size}B 超上限 {LIMIT}B")
+                add("error", "too_large", f"{rel}: {size}B 超上限 {LIMIT}B", rel,
+                    "用 split_history 拆出历史节到 .history-NN-*.md")
             elif size >= SOFT:
-                warnings.append(f"{rel}: {size}B 接近上限 {SOFT}B，建议拆分")
+                add("warning", "near_limit", f"{rel}: {size}B 接近上限 {SOFT}B，建议拆分", rel,
+                    "用 split_history 提前拆历史节")
         desc = d.get("description") or ""
         if len(desc) > 80:
-            issues.append(f"{rel}: description 过长（{len(desc)} 字，上限 80）")
+            add("error", "description_too_long",
+                f"{rel}: description 过长（{len(desc)} 字，上限 80）", rel,
+                "把 description 压到 80 字以内")
 
     repos = sorted({
         str(d.get("scope") or "")[len("repo:"):]
@@ -66,7 +81,8 @@ def report(code_root: str | None = None) -> dict:
     have = set(repo_dirs)
     for d in repo_dirs:
         if d not in repos:
-            issues.append(f"{d}: 有 .git 无记忆文件，待补")
+            add("error", "no_memory_file", f"{d}: 有 .git 无记忆文件，待补", d,
+                "在 memory/repos/ 补一份该仓结论文件（含 front matter description）")
 
     return {
         "ok": len(issues) == 0,
@@ -80,4 +96,5 @@ def report(code_root: str | None = None) -> dict:
         "repoDirs": len(repo_dirs),
         "issues": issues,
         "warnings": warnings,
+        "details": details,
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +38,39 @@ class MemoryCoreSmokeTest(unittest.TestCase):
         self.assertIsNotNone(parsed)
         self.assertEqual(parsed[0], mid)
         self.assertGreaterEqual(self.store.stats()["memories"], 1)
+
+    def test_health_and_context_manager(self):
+        with mc.MemoryStore(
+                str(Path(self._tmp.name) / "health.db"),
+                schema_path=str(ROOT / "schema.sql")) as store:
+            store.add(mc.MemoryInput(text="健康检查用一条", tier="L1",
+                                     scope="global", no_decay=True))
+            h = store.health()
+            self.assertTrue(h["ok"])
+            self.assertEqual(h["integrity"], "ok")
+            self.assertEqual(h["memories"], 1)
+            self.assertIn("wal_bytes", h)
+            self.assertEqual(h["schema_version"], "1")
+
+    def test_concurrent_reads_do_not_raise(self):
+        errs: list[BaseException] = []
+
+        def worker(i: int):
+            try:
+                for _ in range(25):
+                    self.store.add(mc.MemoryInput(
+                        text=f"并发写入 {i}", tier="L1", scope="global", no_decay=True))
+                    self.store.stats()
+                    self.store.search("并发写入", top_k=3)
+            except BaseException as exc:  # noqa: BLE001
+                errs.append(exc)
+
+        ts = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        self.assertEqual(errs, [])
 
 
 if __name__ == "__main__":

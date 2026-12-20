@@ -816,6 +816,15 @@ def main(argv=None) -> int:
     db = os.path.join(home, "memories.db")
     store = mc.MemoryStore(
         db, schema_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql"))
+    # 自动应用未执行的 schema 迁移（tools/migrate.py）；失败不阻断索引重建
+    try:
+        _tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools")
+        if _tools not in sys.path:
+            sys.path.insert(0, _tools)
+        import migrate as _migrate  # noqa: PLC0415
+        _migrate.apply(store.conn)
+    except Exception:
+        pass
     embed_fn = _load_embed_fn() if args.with_vectors else None
     if args.full:
         res = rebuild(store, code_root, with_vectors=bool(embed_fn), embed_fn=embed_fn,
