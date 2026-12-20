@@ -698,7 +698,7 @@ details.group[open]>summary{margin-bottom:6px}
     <span class="badge blue" id="version">v—</span>
     <div class="head-right" id="authArea"></div>
   </header>
-  <nav id="nav">
+  <nav id="nav" style="display:none">
     <button class="ghost sm" id="menuBtn" type="button">☰ 菜单</button>
     <div class="navrow" id="navrow"></div>
     <div class="navrow" id="navrow2"></div>
@@ -709,7 +709,7 @@ details.group[open]>summary{margin-bottom:6px}
 <script>
 var CUR = 'overview';
 var DOC = null;
-var STATE = {docs: [], page: 1, q: '', hits: [], searchPage: 1, autoTimer: null};
+var STATE = {docs: [], page: 1, q: '', hits: [], searchPage: 1, autoTimer: null, authed: false};
 
 var PANES = [
   {id:'overview', title:'概览', glyph:'▦', small:false},
@@ -731,7 +731,7 @@ function api(path, opts){
   if(o.body && !o.headers['Content-Type']) o.headers['Content-Type'] = 'application/json';
   return fetch(path, o).then(function(r){
     return r.json().catch(function(){ return {ok:false, error:'HTTP ' + r.status}; }).then(function(d){
-      if(r.status === 401){ showLogin(); throw new Error('未登录或会话已过期'); }
+      if(r.status === 401){ STATE.authed = false; showLogin(); throw new Error('未登录或会话已过期'); }
       if(!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
       return d;
     });
@@ -747,7 +747,11 @@ function spin(){ return '<div class="note info"><span class="spinner"></span> �
 
 function showLogin(msg){
   if(STATE.autoTimer){ clearInterval(STATE.autoTimer); STATE.autoTimer = null; }
+  STATE.authed = false;
+  $('nav').style.display = 'none';
+  $('nav').classList.remove('open');
   $('authArea').innerHTML = '';
+  $('version').textContent = 'v—';
   api('/api/auth-info').then(function(info){
     var mode = info.default_pin ? '请输入 PIN（默认 PIN 见服务启动日志或 web-pin.txt）' : (info.mode === 'pin' ? '请输入 PIN' : '请输入密码');
     $('pane').innerHTML =
@@ -793,6 +797,8 @@ function boot(){
     };
     return api('/api/status').then(function(d){ $('version').textContent = 'v' + (d.version || '—'); });
   }).then(function(){
+    STATE.authed = true;
+    $('nav').style.display = '';
     nav();
     render();
   }).catch(function(e){
@@ -827,13 +833,14 @@ function nav(){
       var b = document.createElement('div');
       b.className = 'chip' + (p.small ? ' small' : '') + (CUR === p.id ? ' on' : '');
       b.textContent = p.glyph + ' ' + p.title;
-      b.onclick = function(){ CUR = p.id; DOC = null; menu.classList.remove('open'); nav(); render(); };
+      b.onclick = function(){ if(!STATE.authed){ showLogin(''); return; } CUR = p.id; DOC = null; menu.classList.remove('open'); nav(); render(); };
       el.appendChild(b);
     });
   });
 }
 
 function render(){
+  if(!STATE.authed){ showLogin(''); return; }
   var pane = $('pane');
   if(STATE.autoTimer){ clearInterval(STATE.autoTimer); STATE.autoTimer = null; }
   pane.innerHTML = spin();
@@ -981,25 +988,28 @@ function renderDoc(){
 }
 
 RENDER.search = function(){
-  return new Promise(function(resolve){
-    $('pane').innerHTML =
-      '<h2>检索</h2><p class="lead">在写下来的工程记忆里做子串检索。</p>' +
-      '<div class="card"><div class="row"><input id="q" placeholder="关键词，如 doctor" style="flex:1"><button class="primary" id="searchBtn">检索</button></div></div>' +
-      '<div id="searchOut"></div>';
-    function run(){
-      var q = $('q').value.trim();
-      if(!q) return;
-      $('searchOut').innerHTML = spin();
-      api('/api/search?q=' + encodeURIComponent(q) + '&limit=100').then(function(d){
-        STATE.hits = d.hits || [];
-        STATE.searchPage = 1;
-        STATE.q = q;
-        renderSearchList();
-      }).catch(function(e){ $('searchOut').innerHTML = '<div class="note danger">' + esc(e.message || e) + '</div>'; });
-    }
-    $('searchBtn').onclick = run;
-    $('q').addEventListener('keydown', function(e){ if(e.key === 'Enter') run(); });
-    resolve();
+  // 先鉴权再显示搜索框：未授权时会话过期时直接回登录页，不渲染表单
+  return api('/api/health').then(function(){
+    return new Promise(function(resolve){
+      $('pane').innerHTML =
+        '<h2>检索</h2><p class="lead">在写下来的工程记忆里做子串检索。</p>' +
+        '<div class="card"><div class="row"><input id="q" placeholder="关键词，如 doctor" style="flex:1"><button class="primary" id="searchBtn">检索</button></div></div>' +
+        '<div id="searchOut"></div>';
+      function run(){
+        var q = $('q').value.trim();
+        if(!q) return;
+        $('searchOut').innerHTML = spin();
+        api('/api/search?q=' + encodeURIComponent(q) + '&limit=100').then(function(d){
+          STATE.hits = d.hits || [];
+          STATE.searchPage = 1;
+          STATE.q = q;
+          renderSearchList();
+        }).catch(function(e){ $('searchOut').innerHTML = '<div class="note danger">' + esc(e.message || e) + '</div>'; });
+      }
+      $('searchBtn').onclick = run;
+      $('q').addEventListener('keydown', function(e){ if(e.key === 'Enter') run(); });
+      resolve();
+    });
   });
 };
 
