@@ -25,21 +25,44 @@ TOK_URLS=(
   "https://hf-mirror.com/Xenova/bge-small-zh-v1.5/resolve/main/tokenizer.json"
 )
 
+PY="${PYTHON:-}"
+if [ -z "$PY" ]; then
+  if [ -x "$MCP_HOME/venv/bin/python" ]; then PY="$MCP_HOME/venv/bin/python"; else PY=python3; fi
+fi
+
+if [ "${1:-}" = "--check" ]; then
+  echo "== 检查向量依赖与模型文件"
+  "$PY" - <<'PYEOF'
+import os, sys
+root = os.environ.get("REPO_FOR_CHECK") or os.getcwd()
+ok = True
+try:
+    import onnxruntime, tokenizers  # noqa
+    print(f"  ✓ onnxruntime {onnxruntime.__version__} / tokenizers {tokenizers.__version__}")
+except Exception as exc:
+    print(f"  ✗ 缺依赖：{exc}")
+    ok = False
+model_dir = os.environ.get("MEMO_MCP_MODEL_DIR") or os.path.expanduser(
+    os.path.join(os.environ.get("DSH_HOME") or os.path.join(os.path.expanduser("~"), ".dsh"),
+                 "models", "bge-small-zh-v1.5"))
+for fn in ("model_int8.onnx", "tokenizer.json"):
+    p = os.path.join(model_dir, fn)
+    if os.path.exists(p):
+        print(f"  ✓ {p}")
+    else:
+        print(f"  ✗ 缺模型文件：{p}")
+        ok = False
+sys.exit(0 if ok else 1)
+PYEOF
+  exit $?
+fi
+
 if [ "${1:-}" = "--deps" ]; then
-  PY="${PYTHON:-}"
-  if [ -z "$PY" ]; then
-    if [ -x "$MCP_HOME/venv/bin/python" ]; then PY="$MCP_HOME/venv/bin/python"; else PY=python3; fi
-  fi
-  # Termux：官方 wheel 是 glibc manylinux，bionic Python 装不上；用 Termux 原生包 + symlink
+  # Termux：官方 wheel 是 glibc manylinux，bionic Python 装不上；用 Termux 原生包。
+  # embedding.py 会自动把系统 site-packages 加进 sys.path，不需要 symlink。
   if command -v pkg >/dev/null 2>&1 && [ -d /data/data/com.termux ]; then
     echo "== Termux：用 pkg 装 python-onnxruntime / python-tokenizers"
     pkg install -y python-onnxruntime python-tokenizers
-    VENV_SP="$MCP_HOME/venv/lib/python3.14/site-packages"
-    SYS_SP="/data/data/com.termux/files/usr/lib/python3.14/site-packages"
-    mkdir -p "$VENV_SP"
-    for m in onnxruntime tokenizers flatbuffers protobuf; do
-      [ -e "$VENV_SP/$m" ] || [ -L "$VENV_SP/$m" ] || ln -s "$SYS_SP/$m" "$VENV_SP/$m" || true
-    done
   else
     echo "== 安装可选依赖（onnxruntime / tokenizers）"
     PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.org/simple}" "$PY" -m pip install -r "$REPO/requirements-embed.txt"

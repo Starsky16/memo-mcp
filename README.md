@@ -70,22 +70,20 @@ rules/                              规则
 `requirements-embed.txt`（`onnxruntime` / `tokenizers`），可选 —— 装不上或模型文件不在就自动退化成纯词法检索，服务不报错。
 
 **Termux**：官方 PyPI 的 `onnxruntime` 轮子是 glibc manylinux，Termux 的 bionic Python 不能直接装。
-用 Termux 自己的包 + symlink 到 venv：
+用 Termux 自己的包（`embedding.py` 会把系统 site-packages 自动加进 `sys.path`，不需要 symlink）：
 
 ```bash
 pkg install python-onnxruntime python-tokenizers
-for m in onnxruntime tokenizers flatbuffers protobuf; do
-  ln -s /data/data/com.termux/files/usr/lib/python3.14/site-packages/$m \
-        ~/.dsh/memo-mcp/venv/lib/python3.14/site-packages/$m
-done
-bash tools/fetch-embed-model.sh
+bash tools/fetch-embed-model.sh           # 下载模型（~/.dsh/models/bge-small-zh-v1.5）
+bash tools/fetch-embed-model.sh --check   # 检查依赖与模型文件是否就绪
 ```
 
 装完后设 `MEMO_MCP_MODEL_DIR=~/.dsh/models/bge-small-zh-v1.5`，重启服务，跑
 `python3 md_index.py --full --with-vectors` 重建索引。实测 Termux 上 onnxruntime 1.32
-推理正常（会有 "Unsupported platform (android)" 警告，但不影响）。
+推理正常（会有 "Unsupported platform (android)" 警告，但 `health()` 的 `platform_warning` 会标出来，不影响）。
 
 `tools/web.py` 的 `/api/status` 里 `stats.with_vectors` 会显示已生成的向量数。
+
 MCP 传输层用纯 Python 的 `zeromcp`，不依赖官方 `mcp` SDK 及其 Rust 扩展（`pydantic-core` / `rpds-py`）。
 
 ```bash
@@ -145,29 +143,60 @@ python3 -m unittest discover -s tests -v
 
 ## Web 管理端口（只读）
 
-`tools/web.py` 提供一个标准库 HTTP 管理端口，**只读**，不做任何写入/重建/备份：
+`tools/web.py` 提供一个标准库 HTTP 管理端口，**只读**（除改 PIN 写 `web-pin.txt` 外，不做任何记忆写入/重建/备份）：
 
 ```bash
-MEMO_WEB_TOKEN=<口令> python3 tools/web.py --host 0.0.0.0 --port 8090
-# 默认 0.0.0.0:8090；token 从 MEMO_WEB_TOKEN 读，未设置就拒绝启动（避免裸奔）
+python3 tools/web.py --host 0.0.0.0 --port 8090        # 没设密钥时自动生成 6 位默认 PIN 并打印/写入 web-pin.txt
+MEMO_WEB_PIN=1234 python3 tools/web.py                 # 指定 PIN（4-6 位数字）
+MEMO_WEB_PASSWORD='...' python3 tools/web.py           # 指定密码（优先于 PIN）
+python3 tools/web.py --cert cert.pem --key key.pem     # 可选 HTTPS（或 MEMO_WEB_CERT/KEY）
 ```
 
-访问时带 `?token=<口令>` 或请求头 `X-Memo-Token: <口令>`。端点：
+认证是**密码/PIN + 会话 cookie**，不再用 URL token：
+
+- 未设 `MEMO_WEB_PASSWORD` / `MEMO_WEB_PIN` 时自动生成 6 位默认 PIN，启动时打印到 stderr 并写入
+  `$MEMO_MCP_HOME/web-pin.txt`（权限 600），**不会静默启动失败**；页面首次打开显示登录框。
+- `POST /api/login {"secret": "..."}` 登录，签发 HttpOnly + SameSite=Strict 的 `memo_session` cookie
+  （默认 24h，`MEMO_WEB_SESSION_TTL` 秒可调）。
+- PIN 连续失败 5 次锁定该 IP 15 分钟（返回 429）。
+- 限流：每 IP 60 次/分钟（`MEMO_WEB_RATE_LIMIT` 可调），超限 429；可选 `MEMO_WEB_ALLOW_IPS` 白名单。
+- 所有响应带安全头（nosniff / DENY / CSP）；请求日志为 JSON 行（ts/ip/method/path/status/duration_ms）。
+- 登录后可在页面改 PIN（`POST /api/pin`）；密码模式（环境变量）不允许在线改。
+
+端点（除 `/api/login`、`/api/auth-info` 外都要登录）：
 
 | 端点 | 作用 |
 | --- | --- |
-| `/api/status` | 版本、DB 统计（记忆/词项/向量数）、10 个工具列表 |
-| `/api/catalog` | 工程记忆目录（可加 `?scope=`） |
-| `/api/open?rel=<路径>` | 读一篇工程记忆（rel 来自 catalog） |
+| `/` | 管理首页（未登录显示登录页） |
+| `/api/auth-info` | 认证模式、是否默认 PIN（不泄漏 PIN 值） |
+| `/api/login` · `/api/logout` · `/api/pin` | 登录 / 登出 / 改 PIN |
+| `/api/health` | 健康检查：DB 完整性、schema 版本、向量模型、uptime |
+| `/api/status` | 版本、DB 统计、工具列表、scope 分布（`docScopes`） |
+| `/api/catalog?group_by=scope` | 工程记忆目录（`docs` 结构化 + `groups`） |
+| `/api/open?rel=<路径>` | 读一篇工程记忆 |
 | `/api/search?q=<关键词>` | 工程记忆子串检索 |
-| `/api/doctor` | 工程记忆体检（与 `memo_doctor` 同口径） |
+| `/api/doctor` | 工程记忆体检（结构化 `details`，含 type/severity/建议） |
 | `/api/git` | `memo_status` 的只读 git 状态 |
 
-首页 (`/?token=<口令>`) 是一个自带的管理界面（单文件、无外部依赖）：顶部标题 + 版本徽章，
-下方两行 chip 导航（概览 / 工程记忆 / 检索 / 体检 / Git 同步），内容用卡片呈现，
-深浅色跟随系统。布局与旧 `dsh-memories` 面板对齐（chip 导航 + 卡片内容区）。
+首页是单文件、无外部依赖的管理界面：顶部标题 + 版本徽章，两行 chip 导航
+（概览 / 工程记忆 / 检索 / 体检 / Git 同步），卡片式内容区、深浅色跟随系统，
+加载中/错误重试、目录按分组折叠 + 每页 20 条、体检按 severity 分组并可点文件名，
+移动端有折叠菜单，概览可开 30 秒自动刷新。布局与旧 `dsh-memories` 面板对齐。
 
-⚠️ 默认监听 `0.0.0.0`，请务必设强 token 并用防火墙限制来源；不需要远程访问时改成 `--host 127.0.0.1`。
+⚠️ 默认监听 `0.0.0.0`，请务必设强密码/PIN 并用防火墙限制来源；不需要远程访问时改成 `--host 127.0.0.1`。
+HTTPS 需要自签证书或反向代理（Termux 没有 certbot）。
+
+## 数据库迁移
+
+`schema_version` 表记录已应用的迁移（与 `meta.schema_version` 同步），迁移函数必须幂等：
+
+```bash
+python3 tools/migrate.py --check   # 查当前版本
+python3 tools/migrate.py --apply   # 应用未执行的迁移
+```
+
+`md_index.py` 启动时会自动 `--apply`；新增 schema 变更时在 `tools/migrate.py` 的 `_migrations()`
+里追加 `(version, 名称, 函数(conn))`。
 
 ## 设计要点
 
@@ -188,7 +217,7 @@ MIT，见 [LICENSE](LICENSE)。
 
 版本号在 `version.py` 的 `__version__`，同时作为 MCP `serverInfo.version` 对外暴露。
 
-- **本地打包**：`bash tools/pack.sh` → `dist/memo-mcp-<版本>.tar.gz`（含全部运行时文件，排除 `.git`/`tests`/缓存/数据库），并打印 sha256。
+- **本地打包**：`bash tools/pack.sh`（源码 644 / 脚本 755，含 `tools/web.py`、`tools/migrate.py`） → `dist/memo-mcp-<版本>.tar.gz`（含全部运行时文件，排除 `.git`/`tests`/缓存/数据库），并打印 sha256。
 - **CI 发版**：GitHub Actions 手动触发 `release` workflow，输入版本号（如 `1.0.0`）。CI 依次校验版本格式与 tag 不冲突 → 全量测试 → 打包并自检 → 把版本号写回 `version.py` 提交 → 打 `v<版本>` tag → 建 GitHub Release 上传 tarball。
   测试在建 tag 之前，挂了就什么都没发生。
 
