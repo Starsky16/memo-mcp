@@ -11,6 +11,10 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$REPO/dist}"
+case "$OUT" in
+  /*) ;;
+  *) OUT="$REPO/$OUT" ;;
+esac
 mkdir -p "$OUT"
 
 VERSION="$(python3 -c 'import sys; sys.path.insert(0, "'"$REPO"'"); from version import __version__; print(__version__)')"

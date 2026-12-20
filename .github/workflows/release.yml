@@ -58,7 +58,7 @@ jobs:
           # 包内必需文件
           TMP="$(mktemp -d)"; tar -xzf "$TGZ" -C "$TMP"
           for f in server.py memory_core.py md_index.py doctor.py version.py schema.sql \
-                   requirements.txt README.md tools/backup.py tools/fetch-embed-model.sh; do
+                   requirements.txt README.md tools/backup.py tools/fetch-embed-model.sh tools/web.py tools/migrate.py; do
             [ -f "$TMP/memo-mcp-$VERSION/$f" ] || { echo "包里缺 $f"; exit 1; }
           done
           # 不该进包的
