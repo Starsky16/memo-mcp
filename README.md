@@ -68,6 +68,24 @@ rules/                              规则
 
 需要 Python 3.11+。`requirements.txt` 里的 `zeromcp` / `numpy` 是必需；本地向量模型依赖在
 `requirements-embed.txt`（`onnxruntime` / `tokenizers`），可选 —— 装不上或模型文件不在就自动退化成纯词法检索，服务不报错。
+
+**Termux**：官方 PyPI 的 `onnxruntime` 轮子是 glibc manylinux，Termux 的 bionic Python 不能直接装。
+用 Termux 自己的包 + symlink 到 venv：
+
+```bash
+pkg install python-onnxruntime python-tokenizers
+for m in onnxruntime tokenizers flatbuffers protobuf; do
+  ln -s /data/data/com.termux/files/usr/lib/python3.14/site-packages/$m \
+        ~/.dsh/memo-mcp/venv/lib/python3.14/site-packages/$m
+done
+bash tools/fetch-embed-model.sh
+```
+
+装完后设 `MEMO_MCP_MODEL_DIR=~/.dsh/models/bge-small-zh-v1.5`，重启服务，跑
+`python3 md_index.py --full --with-vectors` 重建索引。实测 Termux 上 onnxruntime 1.32
+推理正常（会有 "Unsupported platform (android)" 警告，但不影响）。
+
+`tools/web.py` 的 `/api/status` 里 `stats.with_vectors` 会显示已生成的向量数。
 MCP 传输层用纯 Python 的 `zeromcp`，不依赖官方 `mcp` SDK 及其 Rust 扩展（`pydantic-core` / `rpds-py`）。
 
 ```bash

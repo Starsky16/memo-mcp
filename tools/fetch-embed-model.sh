@@ -30,8 +30,20 @@ if [ "${1:-}" = "--deps" ]; then
   if [ -z "$PY" ]; then
     if [ -x "$MCP_HOME/venv/bin/python" ]; then PY="$MCP_HOME/venv/bin/python"; else PY=python3; fi
   fi
-  echo "== 安装可选依赖（onnxruntime / tokenizers）"
-  PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.org/simple}" "$PY" -m pip install -r "$REPO/requirements-embed.txt"
+  # Termux：官方 wheel 是 glibc manylinux，bionic Python 装不上；用 Termux 原生包 + symlink
+  if command -v pkg >/dev/null 2>&1 && [ -d /data/data/com.termux ]; then
+    echo "== Termux：用 pkg 装 python-onnxruntime / python-tokenizers"
+    pkg install -y python-onnxruntime python-tokenizers
+    VENV_SP="$MCP_HOME/venv/lib/python3.14/site-packages"
+    SYS_SP="/data/data/com.termux/files/usr/lib/python3.14/site-packages"
+    mkdir -p "$VENV_SP"
+    for m in onnxruntime tokenizers flatbuffers protobuf; do
+      [ -e "$VENV_SP/$m" ] || [ -L "$VENV_SP/$m" ] || ln -s "$SYS_SP/$m" "$VENV_SP/$m" || true
+    done
+  else
+    echo "== 安装可选依赖（onnxruntime / tokenizers）"
+    PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.org/simple}" "$PY" -m pip install -r "$REPO/requirements-embed.txt"
+  fi
 fi
 
 mkdir -p "$MODEL_DIR"

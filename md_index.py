@@ -355,6 +355,12 @@ def rebuild(store, code_root: str | None = None, scan_roots=None, *,
                     added += 1
                     if vec:
                         vec_ok += 1
+                        # 幂等复用旧行时 add() 不更新 vec（只复用 id），显式写入。
+                        # 新行 INSERT 已带 vec，再 UPDATE 一次无害。
+                        try:
+                            store.update_vec(int(mid), vec, vec_model)
+                        except Exception:
+                            vec_fail += 1
                 else:
                     skipped += 1
             except Exception:
