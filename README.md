@@ -95,8 +95,9 @@ python3 -m venv "$MEMO_MCP_HOME/venv"
 
 ## 接入宿主
 
-以 DeepSeek Harness 为例，在 profile 的 `cordis.patch.yml` 里加一条
-（路径按自己的部署改）：
+两种传输都支持：
+
+### stdio（本地子进程）
 
 ```yaml
 - insert:
@@ -114,7 +115,30 @@ python3 -m venv "$MEMO_MCP_HOME/venv"
         cwd: /path/to/memo-mcp
 ```
 
-工具名会变成 `mcp__mem__memories_search` 这样的形式。其它支持 stdio MCP 的宿主同理。
+### Streamable HTTP（填地址 + 认证信息）
+
+```bash
+# 启动 HTTP MCP 端点：/mcp；token 首次启动自动生成并写入 $MEMO_MCP_HOME/mcp-token.txt（权限 600）
+python3 server.py --http --host 0.0.0.0 --port 8091
+# 也可用 MEMO_MCP_AUTH_TOKEN / MEMO_WEB_PASSWORD / MEMO_WEB_PIN 覆盖 token
+```
+
+宿主配置只需填 URL 与请求头：
+
+```yaml
+- id: memo-mcp
+  name: '@deepseek-ai/dsh-mcp-client'
+  config:
+    serverName: mem
+    transport: streamable-http
+    url: http://127.0.0.1:8091/mcp
+    headers:
+      Authorization: 'Bearer <mcp-token.txt 里的 token>'
+```
+
+- HTTP MCP 的 token 与 Web 管理页的 PIN 分开存（`mcp-token.txt` vs `web-pin.txt`），改 Web PIN 不影响 MCP 连接。
+- 未带/带错 `Authorization: Bearer` 返回 401；支持多客户端。
+- 工具名同样变成 `mcp__mem__memories_search` 形式。
 
 ## 索引与维护
 

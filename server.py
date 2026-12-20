@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""memo-mcp —— 记忆 MCP 服务器（stdio）。
+"""memo-mcp —— 记忆 MCP 服务器（stdio / Streamable HTTP）。
 
 一个独立的记忆 MCP 服务器：不挂钩子、不自动注入，模型想查就调。
+
+  stdio：python server.py
+  HTTP ：python server.py --http --host 0.0.0.0 --port 8091
+         （streamable-http 端点 /mcp，Authorization: Bearer <PIN/密码>）
 
   MCP 工具
     memories_search    在写下来的工程记忆（Markdown）里检索
@@ -23,10 +27,14 @@
 
 from __future__ import annotations
 
+import argparse
+import hmac
 import json
 import os
+import secrets
 import sys
 import threading
+import time
 from typing import Annotated
 
 from zeromcp import McpServer
@@ -533,5 +541,77 @@ def memo_doctor() -> str:
     return json.dumps(mdoctor.report(CODE_ROOT), ensure_ascii=False)
 
 
+def _http_auth_token() -> tuple[str, bool, str]:
+    """MCP HTTP 的 Bearer 口令。
+
+    MEMO_MCP_AUTH_TOKEN > MEMO_WEB_PASSWORD > MEMO_WEB_PIN > $MEMO_MCP_HOME/mcp-token.txt（不存在则生成）。
+    MCP 的 token 与 Web 管理页的 PIN 分开存，改 Web PIN 不影响 MCP 连接。
+    返回 (token, generated_new, token_file)。
+    """
+    for key in ("MEMO_MCP_AUTH_TOKEN", "MEMO_WEB_PASSWORD", "MEMO_WEB_PIN"):
+        val = (os.environ.get(key) or "").strip()
+        if val:
+            if key == "MEMO_WEB_PIN" and not (val.isdigit() and 4 <= len(val) <= 6):
+                raise SystemExit("MEMO_WEB_PIN 必须是 4-6 位数字")
+            return val, False, ""
+    token_file = os.path.join(_mcp_home(), "mcp-token.txt")
+    existing = ""
+    try:
+        if os.path.exists(token_file):
+            existing = open(token_file, encoding="utf-8").read().strip()
+    except OSError:
+        existing = ""
+    if len(existing) >= 16:
+        return existing, False, token_file
+    token = secrets.token_urlsafe(24)
+    try:
+        os.makedirs(os.path.dirname(token_file), exist_ok=True)
+        with open(token_file, "w", encoding="utf-8") as f:
+            f.write(token + "\n")
+        os.chmod(token_file, 0o600)
+    except OSError:
+        pass
+    return token, True, token_file
+
+
+def _run_http(host: str, port: int) -> int:
+    from zeromcp import McpAuthInfo
+
+    token, using_default, pin_file = _http_auth_token()
+
+    @server.oauth(resource="memo-mcp",
+                  authorization_servers=[f"http://{host}:{port}"],
+                  scopes_supported=["mcp"])
+    def _verify(token_header: str, resource: str):
+        if hmac.compare_digest(str(token_header), token):
+            return McpAuthInfo(subject="memo-mcp", scopes=frozenset({"mcp"}))
+        return None
+
+    server.serve(host, port, background=True, path_prefix="")
+    print(f"memo-mcp MCP HTTP：http://{host}:{port}/mcp（Authorization: Bearer <PIN/密码>）",
+          file=sys.stderr)
+    if using_default:
+        print(f"MCP 认证 token：{token}（已写入 {pin_file}，请配置到 MCP 客户端的 Authorization: Bearer）",
+              file=sys.stderr)
+    else:
+        print(f"MCP 认证 token 来自 {pin_file or '环境变量'}", file=sys.stderr)
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        server.stop()
+    return 0
+
+
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="memo-mcp 记忆 MCP 服务器")
+    ap.add_argument("--http", action="store_true",
+                    default=os.environ.get("MEMO_MCP_HTTP", "").lower() in ("1", "true", "yes"),
+                    help="以 Streamable HTTP 方式运行（默认 stdio）")
+    ap.add_argument("--host", default=os.environ.get("MEMO_MCP_HTTP_HOST", "127.0.0.1"))
+    ap.add_argument("--port", type=int,
+                    default=int(os.environ.get("MEMO_MCP_HTTP_PORT", "8091")))
+    _args = ap.parse_args()
+    if _args.http:
+        sys.exit(_run_http(_args.host, _args.port))
     server.stdio()
